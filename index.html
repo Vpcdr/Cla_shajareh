@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>شجره‌نامه خانوادگی</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Vazirmatn,Tahoma,sans-serif;background:#eef1f0;color:#14302e}
+header{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:6px;padding:8px;background:#0f3d3a}
+button,input,select{font:inherit;border-radius:8px;border:1px solid #9bb;padding:8px 12px;background:#fff;color:#14302e}
+button{cursor:pointer}.main{background:#d9b45a;border-color:#d9b45a;font-weight:bold}
+#help{margin:0;padding:8px 12px;font-size:14px}
+#stage{overflow:auto;height:calc(100vh - 110px);padding:12px 12px 320px;direction:ltr}
+#stage svg{display:block;margin:auto}
+[data-p]{cursor:pointer}
+#panel,#out{position:fixed;z-index:3;background:#fff;box-shadow:0 0 24px #0005}
+#panel{bottom:0;right:0;left:0;max-width:560px;margin:auto;padding:12px;border-radius:14px 14px 0 0;max-height:60vh;overflow:auto}
+#panel input{width:100%;margin-bottom:6px}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+#out{inset:0;overflow:auto;padding:12px;background:#333}
+#out .row{justify-content:center}
+#pages svg{display:block;width:min(100%,800px);height:auto;margin:14px auto}
+[hidden]{display:none!important}
+@media print{header,#help,#stage,#panel,#out .row{display:none!important}#out{position:static;padding:0;background:none;box-shadow:none;overflow:visible}
+#pages svg{width:100%;margin:0;break-after:page}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<header>
+<input id="title" placeholder="عنوان، مثلاً: خاندان محمدی">
+<button class="main" id="get">دریافت شجره‌نامه</button>
+<button id="undo">برگشت</button>
+<button id="save">ذخیره فایل</button>
+<button id="open">باز کردن فایل</button>
+<button id="reset">از نو</button>
+<input type="file" id="file" accept=".json" hidden>
+</header>
+<p id="help">روی هر اسم بزنید: نام و شرح را بنویسید، سپس همسر، فرزند، یا پدر و مادر اضافه کنید.</p>
+<div id="stage"></div>
+<div id="panel" hidden></div>
+<div id="out" hidden>
+<div class="row">
+<select id="theme"><option value="light">روشن</option><option value="dark">سیاه</option><option value="slimi">اسلیمی لاجوردی</option><option value="old">کهنه و سنتی</option></select>
+<button class="main" id="png">دانلود عکس PNG</button>
+<button id="svg">دانلود SVG (قابل ویرایش)</button>
+<button id="print">چاپ / PDF</button>
+<button id="close">بازگشت به ویرایش</button>
+</div>
+<div id="pages"></div>
+</div>
+<script>
+const $=id=>document.getElementById(id), KEY='shajare-v1';
+const W=118,H=52,GAP=10,ROW=108;
+const fresh=()=>({title:'',p:{1:{n:'',d:'',g:'m'}},u:[],next:2});
+let D=fresh(), sel=null, hist=[];
+try{D=JSON.parse(localStorage.getItem(KEY))||D}catch(e){}
+const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}};
+const snap=()=>{hist.push(JSON.stringify(D));if(hist.length>50)hist.shift()};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+const mates=id=>D.u.filter(u=>u.m.includes(id));
+const parentsOf=id=>D.u.find(u=>u.k.includes(id));
+
+function levels(skip){
+  const ids=Object.keys(D.p).map(Number).filter(i=>i!==skip), L={};
+  if(!ids.length)return L;
+  L[ids[0]]=0; const q=[ids[0]];
+  const put=(i,v)=>{if(i!==skip&&L[i]===undefined){L[i]=v;q.push(i)}};
+  for(let h=0;h<q.length;h++){const x=q[h],l=L[x];
+    for(const u of D.u){
+      if(u.m.includes(x)){u.m.forEach(i=>put(i,l));u.k.forEach(i=>put(i,l+1))}
+      if(u.k.includes(x)&&u.m.some(i=>i!==skip)){u.m.forEach(i=>put(i,l-1));u.k.forEach(i=>put(i,l))}
+    }}
+  const min=Math.min(...Object.values(L));
+  for(const i in L)L[i]-=min;
+  return L;
+}
+
+function layout(){
+  const L=levels(), rows=[], seen=new Set(), block={};
+  const visit=id=>{
+    if(seen.has(id))return;
+    const g=[id];seen.add(id);
+    for(let i=0;i<g.length;i++)mates(g[i]).forEach(u=>u.m.forEach(m=>{if(!seen.has(m)){seen.add(m);g.push(m)}}));
+    g.sort((a,b)=>(D.p[a].g>D.p[b].g?-1:1));
+    if(g.length>2){const c=g.reduce((a,b)=>mates(b).length>mates(a).length?b:a);g.splice(g.indexOf(c),1);g.splice(g.length>>1,0,c)}
+    const b={m:g,w:g.length*(W+GAP)+GAP,x:0};
+    g.forEach(i=>block[i]=b);
+    (rows[L[id]]=rows[L[id]]||[]).push(b);
+    g.forEach(i=>mates(i).forEach(u=>[...u.k].reverse().forEach(visit)));
+  };
+  Object.keys(D.p).map(Number).sort((a,b)=>L[a]-L[b]).forEach(visit);
+  const px=i=>{const b=block[i];return b.x+(b.m.indexOf(i)-(b.m.length-1)/2)*(W+GAP)};
+  rows.forEach(r=>{let x=0;r.forEach(b=>{b.x=x+b.w/2;x+=b.w})});
+  // کلید هر خانواده: میانگین جای بستگان نسل بالا یا پایین
+  const want=(b,down)=>{const t=[];
+    b.m.forEach((i,n)=>{const off=(n-(b.m.length-1)/2)*(W+GAP);
+      if(down){const u=parentsOf(i);if(u&&u.m.length)t.push(avg(u.m.map(px))-off)}
+      else mates(i).forEach(u=>{if(u.k.length)t.push(avg(u.k.map(px))-off)})});
+    return t.length?avg(t):b.x};
+  // چیدن مرتب و بدون هم‌پوشانی
+  const place=r=>{const st=[];let off=0;
+    r.forEach(b=>{const o=off+b.w/2;off+=b.w;let s={sum:b.t-o,n:1};
+      while(st.length&&st[st.length-1].sum/st[st.length-1].n>=s.sum/s.n){const p=st.pop();s={sum:s.sum+p.sum,n:s.n+p.n}}
+      st.push(s)});
+    let i=0;off=0;st.forEach(s=>{for(let j=0;j<s.n;j++){const b=r[i++];b.x=s.sum/s.n+off+b.w/2;off+=b.w}})};
+  for(let it=0;it<12;it++){
+    const down=it%2===0, order=down?rows:[...rows].reverse();
+    order.forEach(r=>{r.forEach(b=>b.t=want(b,down));
+      if(it<6){r.forEach(b=>{if(b.m.length===2){const k=i=>{const u=parentsOf(i);return u&&u.m.length?avg(u.m.map(px)):null};
+            const a=k(b.m[0]),c=k(b.m[1]);if(a!==null&&c!==null&&a>c)b.m.reverse()}});
+        r.sort((a,b)=>a.t-b.t)}
+      place(r)});
+  }
+  const pos={};for(const i in D.p)pos[i]={x:px(+i),y:L[i]*ROW};
+  const xs=Object.values(pos).map(p=>p.x), min=Math.min(...xs)-W/2;
+  for(const i in pos)pos[i].x-=min;
+  return {pos,w:Math.max(...xs)-min+W/2,h:(rows.length-1)*ROW+H,rows:rows.length};
+}
+
+const TH={
+ light:{bg:'#fdfcf8',bg2:'#eef4f1',ink:'#12302d',sub:'#57706c',card:'#fff',gold:'#a8842c',line:'#3d7a72',o:.5},
+ dark:{bg:'#000',bg2:'#14110a',ink:'#f6ecd2',sub:'#bba978',card:'#17140d',gold:'#d4af37',line:'#a98d3c',o:.7},
+ slimi:{bg:'#0e2a55',bg2:'#071634',ink:'#fff6dd',sub:'#9fd6d2',card:'#0f4a5c',gold:'#e2bd62',line:'#4fc0b5',o:1},
+ old:{bg:'#efdfb8',bg2:'#c9a66b',ink:'#3b2310',sub:'#6d4a27',card:'#f7ebcb',gold:'#7d4f1d',line:'#7a2e1d',o:.85}
+};
+const ctx=document.createElement('canvas').getContext('2d');
+function text(s,x,y,size,color,max,bold){
+  ctx.font=(bold?'bold ':'')+size+'px Tahoma';
+  const fit=ctx.measureText(s).width>max?` textLength="${max}" lengthAdjust="spacingAndGlyphs"`:'';
+  return `<text x="${x}" y="${y}" direction="rtl" text-anchor="middle" font-family="Vazirmatn,Tahoma" font-size="${size}" ${bold?'font-weight="bold"':''} fill="${color}"${fit}>${esc(s)}</text>`;
+}
+function cards(T,pos,ids){return ids.map(i=>{const p=D.p[i],{x,y}=pos[i];
+  return `<g data-p="${i}" transform="translate(${x-W/2} ${y})"><path d="M10 0H108Q108 10 118 26Q108 42 108 52H10Q10 42 0 26Q10 10 10 0Z" fill="${T.card}" stroke="${sel==i?'#e0402a':T.gold}" stroke-width="${sel==i?3:p.g==='m'?1.8:1}"/>`
+  +text(p.n||(p.g==='m'?'نام (مرد)':'نام (زن)'),59,p.d?23:31,14,T.ink,98,true)+(p.d?text(p.d,59,41,9.5,T.sub,100):'')+'</g>'}).join('')}
+function lines(T,pos){return D.u.map((u,n)=>{
+  if(!u.m.length)return '';
+  const y=pos[u.m[0]].y+H, my=y+8+(n%3)*5, xs=u.m.map(i=>pos[i].x);
+  let d=u.m.length>1?xs.map(x=>`M${x} ${y}V${my}`).join('')+`M${Math.min(...xs)} ${my}H${Math.max(...xs)}`:'';
+  const second=u.m.length>1&&u.m.find(i=>mates(i).length===1&&u.m.some(j=>mates(j).length>1));
+  const mx=second?pos[second].x:avg(xs);
+  if(u.k.length){const by=y+28+(n%4)*6, k=u.k.map(i=>pos[i].x);
+    d+=`M${mx} ${u.m.length>1?my:y}V${by}M${Math.min(mx,...k)} ${by}H${Math.max(mx,...k)}`+u.k.map(i=>`M${pos[i].x} ${by}V${pos[i].y}`).join('')}
+  return `<path d="${d}" fill="none" stroke="${T.line}" stroke-width="1.6"/>`}).join('')}
+
+function frame(T,w,h,label){
+  const corner=`<g fill="none" stroke="${T.gold}" stroke-width="1.6"><path d="M4 110C4 44 44 4 110 4M14 62C48 62 56 28 34 23C18 21 17 42 33 40M62 14C62 48 28 56 23 34C21 18 42 17 40 33M14 84C30 80 38 70 36 60M84 14C80 30 70 38 60 36"/><path fill="${T.gold}" stroke="none" d="M38 38C54 36 66 48 70 70C48 66 36 54 38 38ZM8 92q14-4 16-18q-16 2-16 18ZM92 8q-4 14-18 16q2-16 18-16Z"/></g>`;
+  const at=(x,y,sx,sy)=>`<g transform="translate(${x} ${y}) scale(${sx} ${sy})">${corner}</g>`;
+  let s=`<defs><radialGradient id="bg" r=".75"><stop offset=".3" stop-color="${T.bg}"/><stop offset="1" stop-color="${T.bg2}"/></radialGradient>
+<pattern id="pt" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M24 4Q28 20 44 24Q28 28 24 44Q20 28 4 24Q20 20 24 4Z" fill="none" stroke="${T.gold}" stroke-width=".6"/></pattern></defs>
+<rect width="${w}" height="${h}" fill="url(#bg)"/><rect width="${w}" height="${h}" fill="url(#pt)" opacity="${.13*T.o}"/><g opacity="${T.o}">
+<rect x="14" y="14" width="${w-28}" height="${h-28}" fill="none" stroke="${T.gold}" stroke-width="3"/>
+<rect x="21" y="21" width="${w-42}" height="${h-42}" fill="none" stroke="${T.gold}" stroke-width=".8"/>
+${at(22,22,1,1)}${at(w-22,22,-1,1)}${at(22,h-22,1,-1)}${at(w-22,h-22,-1,-1)}</g><g transform="translate(${w/2} 62)" fill="none" stroke="${T.gold}" opacity=".35">`;
+  for(let a=0;a<180;a+=22.5)s+=`<ellipse rx="44" ry="9" transform="rotate(${a})"/>`;
+  return s+'</g>'+text(D.title||'شجره‌نامه خانوادگی',w/2,71,26,T.ink,w-260,true)+(label?text(label,w/2,h-28,11,T.sub,300):'');
+}
+
+function pages(){
+  const T=TH[$('theme').value], keep=sel; sel=null;
+  const {pos,w,h,rows}=layout(), ids=Object.keys(D.p).map(Number);
+  const opts=[[794,1123],[1123,794]].map(([pw,ph])=>({pw,ph,cw:pw-80,ch:ph-160,s:Math.min(1,(pw-80)/w,(ph-160)/h)}));
+  let o=opts[0].s>=opts[1].s?opts[0]:opts[1];
+  const one=o.s>=.6; if(!one)o={...opts[1],s:.7};
+  const vw=o.cw/o.s, per=one?rows:Math.max(1,Math.floor(o.ch/(ROW*o.s))), step=one?w+1:vw-W;
+  const list=[];
+  for(let r=0;r*per<rows;r++)for(let c=Math.ceil(w/step)-1;c>=0;c--){
+    const mine=ids.filter(i=>Math.floor(pos[i].y/ROW/per)===r&&Math.floor((pos[i].x-W/2)/step)===c);
+    if(mine.length)list.push({r,c,mine});
+  }
+  const out=list.map((q,n)=>{
+    const x=one?(w-vw)/2:q.c*step-2, y=q.r*per*ROW, bh=one?h+4:per*ROW;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${o.pw} ${o.ph}" width="${o.pw}" height="${o.ph}">${frame(T,o.pw,o.ph,list.length>1?`برگه ${(n+1).toLocaleString('fa')} از ${list.length.toLocaleString('fa')} (ردیف ${(q.r+1).toLocaleString('fa')})`:'')}
+<svg x="40" y="${112+(one?(o.ch-h*o.s)/2:0)}" width="${o.cw}" height="${(bh+4)*o.s}" viewBox="${x} ${y-2} ${vw} ${bh+4}">${lines(T,pos)}${cards(T,pos,q.mine)}</svg></svg>`;
+  });
+  sel=keep; return out;
+}
+
+function draw(){
+  const T=TH.light,{pos,w,h}=layout();
+  $('stage').innerHTML=`<svg width="${w+20}" height="${h+70}" viewBox="-10 -10 ${w+20} ${h+70}">${lines(T,pos)}${cards(T,pos,Object.keys(D.p))}</svg>`;
+  $('title').value=D.title; store();
+}
+
+function panel(){
+  const P=$('panel'), p=D.p[sel];
+  if(!p){P.hidden=true;return}
+  P.hidden=false;
+  const us=mates(sel), name=i=>esc(D.p[i].n||'بی‌نام');
+  let kid=us.map(u=>{const o=u.m.find(i=>i!==sel);return `<button data-a="kid" data-u="${u.id}">+ فرزند${o?' با '+name(o):''}</button>`}).join('');
+  P.innerHTML=`<input id="pn" placeholder="نام و نام خانوادگی" value="${esc(p.n)}"><input id="pd" placeholder="شرح یک‌خطی (دلخواه)" maxlength="40" value="${esc(p.d)}">
+<div class="row"><button data-a="sex">${p.g==='m'?'مرد':'زن'} ⇄</button><button data-a="spouse">+ همسر</button>${kid||'<button data-a="kid">+ فرزند</button>'}
+${parentsOf(sel)?'<button data-a="sib">+ برادر / خواهر</button>':'<button data-a="par">+ پدر و مادر</button>'}<button data-a="del">حذف</button><button class="main" data-a="ok">تمام</button></div>`;
+  $('pn').oninput=$('pd').oninput=e=>{p[e.target.id==='pn'?'n':'d']=e.target.value;draw()};
+  $('pn').onfocus=$('pd').onfocus=snap;
+}
+const add=g=>{const id=D.next++;D.p[id]={n:'',d:'',g};return id};
+const union=(m,k)=>{const u={id:D.next++,m,k};D.u.push(u);return u};
+const tooDeep=()=>alert('حداکثر ۱۰ نسل امکان‌پذیر است.');
+
+$('panel').onclick=e=>{
+  const a=e.target.dataset.a; if(!a)return;
+  if(a==='ok'){sel=null;panel();draw();return}
+  const L=levels(), max=Math.max(...Object.values(L)), p=D.p[sel], other=p.g==='m'?'f':'m';
+  if(a==='kid'&&L[sel]>=9||a==='par'&&L[sel]===0&&max>=9)return tooDeep();
+  snap(); let go=sel;
+  if(a==='sex')p.g=other;
+  if(a==='spouse'){go=add(other);const solo=mates(sel).find(u=>u.m.length===1);solo?solo.m.push(go):union([sel,go],[])}
+  if(a==='kid'){go=add('m');const u=D.u.find(u=>u.id==e.target.dataset.u)||union([sel],[]);u.k.push(go)}
+  if(a==='sib'){go=add('m');parentsOf(sel).k.push(go)}
+  if(a==='par'){const f=add('m'),m=add('f');union([f,m],[sel]);go=f}
+  if(a==='del'){
+    const n=Object.keys(D.p).length;
+    if(n===1||Object.keys(levels(sel)).length<n-1){hist.pop();return alert('با حذف این شخص شجره‌نامه دو تکه می‌شود. اول بستگانی را که فقط از طریق او وصل‌اند حذف کنید.')}
+    delete D.p[sel];
+    D.u.forEach(u=>{u.m=u.m.filter(i=>i!==sel);u.k=u.k.filter(i=>i!==sel)});
+    D.u=D.u.filter(u=>u.m.length+u.k.length>1); go=null;
+  }
+  sel=go; draw(); panel();
+  if(sel)setTimeout(()=>document.querySelector(`#stage [data-p="${sel}"]`).scrollIntoView({block:'center',inline:'center'}));
+};
+$('stage').onclick=e=>{const g=e.target.closest('[data-p]');sel=g?+g.dataset.p:null;draw();panel()};
+$('title').oninput=e=>{D.title=e.target.value;store()};
+$('undo').onclick=()=>{if(hist.length){D=JSON.parse(hist.pop());sel=null;draw();panel()}};
+$('reset').onclick=()=>{if(confirm('همه اطلاعات پاک شود؟')){snap();D=fresh();sel=null;draw();panel()}};
+function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+$('save').onclick=()=>download(new Blob([JSON.stringify(D)],{type:'application/json'}),'shajare.json');
+$('open').onclick=()=>$('file').click();
+$('file').onchange=async e=>{try{const x=JSON.parse(await e.target.files[0].text());if(!x.p||!x.u)throw 0;snap();D=x;sel=null;draw();panel()}catch(_){alert('این فایل شجره‌نامه نیست.')}e.target.value=''};
+const show=()=>$('pages').innerHTML=pages().join('');
+$('get').onclick=()=>{sel=null;panel();draw();$('out').hidden=false;show()};
+$('theme').onchange=show;
+$('close').onclick=()=>$('out').hidden=true;
+$('print').onclick=()=>print();
+$('svg').onclick=async()=>{for(const [n,s] of pages().entries()){download(new Blob([s],{type:'image/svg+xml'}),`shajare-${n+1}.svg`);await new Promise(r=>setTimeout(r,500))}};
+$('png').onclick=async()=>{for(const [n,s] of pages().entries()){
+  const img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s);await img.decode();
+  const c=document.createElement('canvas');c.width=img.width*3.125;c.height=img.height*3.125;
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  const b=await new Promise(r=>c.toBlob(r,'image/png'));download(b,`shajare-${n+1}.png`);
+  await new Promise(r=>setTimeout(r,500))}};
+draw();
+</script>
+</body>
+</html>
